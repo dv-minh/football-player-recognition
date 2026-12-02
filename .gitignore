@@ -1,0 +1,24 @@
+# Data, model, kết quả: KHÔNG đưa lên GitHub
+data/
+football_train/
+models/
+runs/
+outputs/
+*.mp4
+*.pt
+*.onnx
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
