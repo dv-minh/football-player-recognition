@@ -8,6 +8,9 @@ outputs/
 *.pt
 *.onnx
 
+# Local guide (large HTML with embedded images): kept out of git
+huong-dan-toi-gian-v*.html
+
 # Python
 .venv/
 __pycache__/
