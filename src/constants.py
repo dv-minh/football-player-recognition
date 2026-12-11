@@ -70,5 +70,6 @@ TEST_DET_START_FRAME = 0                           # first frame to show
 
 # ======================= 06_run_video =======================
 RUN_VIDEO_PATH = DATA_DIR / "test" / "Match_1864_1_0_subclip" / "Match_1864_1_0_subclip.mp4"   # video to process
-DET_CONF = 0.25                                    # ignore detections with confidence < 0.25
-NUMBER_MIN_CONF = 0.6                              # show "?" when the number confidence is below this
+DET_CONF = 0.25                                    # 05b: ignore detections with confidence < 0.25 (06 uses the tracker's own thresholds)
+TRACKER = "bytetrack.yaml"                         # ultralytics tracker config: links boxes of one player across frames
+NUMBER_MIN_CONF = 0.6                              # only number predictions at or above this confidence vote

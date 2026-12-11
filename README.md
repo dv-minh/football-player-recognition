@@ -35,9 +35,8 @@ This README is the guide: setup, each step and why it works this way, results. S
 |---|---|---|
 | Classifier | Trained, 63 epochs | team_acc 0.965, number_acc **0.803** |
 | Detector | Trained, last run stopped at epoch 4/10 | mAP50 **0.986**, mAP50-95 0.816 |
-| Video inference | Works, frame by frame | — |
-| Tracking + vote | Not started | — |
-| Test split | Not evaluated | — |
+| Video inference + tracking vote | Works (ByteTrack, vote per track and team) | test clip 1864: team **0.998**, number **0.799** per box |
+| Test split | Only clip 1864, through 06 | — |
 
 ## 2. Setup
 
@@ -129,8 +128,7 @@ flowchart TB
     D --> S04[04 YOLO dataset] --> S05[05 detector] --> DP[(detector.pt)]
   end
   subgraph RUN["06 run video, per frame"]
-    V[Frame] --> DET[Detector] --> CROP[Crop each box] --> CLS[Classifier] --> OUT[Video + CSV]
-    CLS -.-> TR[Tracking + vote, planned] -.-> OUT
+    V[Frame] --> DET[Detector + ByteTrack] --> CROP[Crop each box] --> CLS[Classifier] --> VOTE[Vote number per track] --> OUT[Video + CSV]
   end
 ```
 
@@ -388,16 +386,23 @@ Label boxes in thick white, predictions in thin green with confidence, counts at
 uv run python -m scripts.06_run_video
 ```
 
-For each frame of `RUN_VIDEO_PATH`:
+A number is readable only on a few frames, so each frame alone gives flickering, often wrong numbers. 06 reads the video twice:
 
-1. YOLO finds the boxes (`DET_CONF`).
-2. All boxes are cropped and classified in one batch.
-3. The number shows as `#?` if its confidence is below `NUMBER_MIN_CONF`.
-4. Boxes are drawn white or black by team, then the frame and its CSV rows are written.
+1. **Pass 1**, every frame: YOLO + ByteTrack (`TRACKER`) give boxes with a `track_id` that follows one player. All boxes are classified in one batch. Team is kept per frame. The number probabilities are added to the vote of `(track_id, team)`, only when the top probability is at least `NUMBER_MIN_CONF`.
+2. Each `(track_id, team)` gets the number with the highest total, or `?` if it never had a confident reading.
+3. **Pass 2**: the video is read again and every box is drawn with that number, so a player also has it on frames where it is hidden.
 
-Output: `outputs/result.mp4` and `outputs/result.csv` (`frame,x1,y1,x2,y2,team,number`).
+**Why `(track_id, team)` and not only `track_id`:** ByteTrack matches boxes by position only. When two players cross, it can swap their IDs. On test clip 1864, 2 of 10 tracks swapped halfway, each time between players of different teams. Team per frame is almost always right (0.998), so splitting the vote by team keeps each player's readings apart.
 
-Each frame is predicted on its own, so numbers flicker. Tracking will fix this.
+| Test clip 1864, per box | Team | Number |
+|---|---|---|
+| Each frame alone (`?` counts as wrong) | 0.998 | 0.443 |
+| Vote per `track_id` | 0.823 | 0.700 |
+| Vote per `(track_id, team)` | 0.998 | 0.799 |
+
+Left: a swap between two players of the **same** team still gives one wrong number for both. Runtime about 1.5 min for 1500 frames.
+
+Output: `outputs/result.mp4` and `outputs/result.csv` (`frame,track_id,x1,y1,x2,y2,team,number`). In the video, each player has a box, an ellipse under the feet, the number below the ellipse and `id<track_id>` above the head, all in the team colour. The drawings are blended in at `OVERLAY_ALPHA` (top of 06), so the ball and goal stay visible under them.
 
 ## 15. Results history
 
@@ -405,6 +410,7 @@ Newest first. Add a row after every training or evaluation.
 
 | Date | Change | Result (val) |
 |---|---|---|
+| 2026-12-11 | 06: ByteTrack + number vote per `(track_id, team)` | test clip 1864 per box: team 0.998, number 0.799 (per frame: 0.998 / 0.443) |
 | 2026-12-04 | Detector: new 10-epoch run from `detector.pt`, stopped at epoch 4 | P 0.973, R 0.968, mAP50 0.986, mAP50-95 0.816 |
 | 2026-12-04 | Classifier resumed up to epoch 63 | team_acc 0.965, number_acc 0.803 |
 | earlier | Torso 64×64 + 3 techniques, LR 1e-4, batch 64, 27 epochs | number_acc 0.716; stuck at 0.60–0.72 from epoch 10 |
@@ -413,11 +419,8 @@ Newest first. Add a row after every training or evaluation.
 
 ## 16. Next steps
 
-1. **Tracking + vote**: a tracker (for example ByteTrack) gives each player an ID across frames. Each ID keeps its most confident, most frequent number. Only `06_run_video.py` changes; no retraining.
-   ```text
-   ID 4: #? 0.31 | #7 0.92 | #1 0.55 | #7 0.88 | #? 0.20 | #7 0.95  →  #7 on every frame
-   ```
-2. Evaluate on the `test` split.
+1. Evaluate on the whole `test` split (clip 1953 not checked yet).
+2. If same-team ID swaps show up: BoT-SORT with ReID (appearance matching), no training needed.
 3. If needed: number confusion matrix, filter occluded crops, ignore people off the pitch.
 4. Ball detection: the ball is only a few pixels at `imgsz=1920`. Needs tiling (detecting on smaller pieces of the frame).
 
