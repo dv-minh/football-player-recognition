@@ -1,42 +1,39 @@
 import cv2
 from ultralytics import YOLO
 
-from src.constants import (CAT_PLAYER, CHECK_SCALE, DET_CONF, DET_IMGSZ, DETECTOR_PATH, TEST_DET_CLIP_DIR,
-                           TEST_DET_START_FRAME)
-from src.data_utils import clip_files, load_labels
+from src.constants import CHECK_SCALE, DET_CONF, DET_IMGSZ, DETECTOR_PATH, TEST_DET_CLIP_DIR, TEST_DET_START_FRAME
+from src.data_utils import clip_files, load_player_labels, read_frames
+
+GREEN = (0, 255, 0)          # OpenCV colours are (blue, green, red)
+WHITE = (255, 255, 255)
 
 detector = YOLO(DETECTOR_PATH)
 video_path, json_path = clip_files(TEST_DET_CLIP_DIR)
-labels = load_labels(json_path)
-cap = cv2.VideoCapture(str(video_path))
-cap.set(cv2.CAP_PROP_POS_FRAMES, TEST_DET_START_FRAME)
-frame_idx = TEST_DET_START_FRAME
+players_by_frame = load_player_labels(json_path)
 
-while True:
-    ok, frame = cap.read()
-    if not ok:
-        break
-
-    # Ground-truth boxes (from json): white, thick
-    players = [ann for ann in labels.get(frame_idx, []) if ann["category_id"] == CAT_PLAYER]
-    for ann in players:
-        x, y, w, h = map(int, ann["bbox"])
-        cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 255), 6)
+for frame_idx, frame in read_frames(video_path, TEST_DET_START_FRAME):
+    # Label boxes (from json): white, thick
+    players = players_by_frame.get(frame_idx, [])
+    for player in players:
+        x, y, w, h = map(int, player["bbox"])
+        cv2.rectangle(frame, (x, y), (x + w, y + h), WHITE, 6)
 
     # Predicted boxes: green, thin + confidence
     result = detector.predict(frame, imgsz=DET_IMGSZ, conf=DET_CONF, verbose=False)[0]
-    for (x1, y1, x2, y2), conf in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist()):
-        cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), (0, 255, 0), 2)
-        cv2.putText(frame, f"{conf:.2f}", (int(x1), int(y1) - 8), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+    boxes = result.boxes.xyxy.int().tolist()           # [[x1, y1, x2, y2], ...]
+    confidences = result.boxes.conf.tolist()
+    for box, confidence in zip(boxes, confidences):
+        x1, y1, x2, y2 = box
+        cv2.rectangle(frame, (x1, y1), (x2, y2), GREEN, 2)
+        cv2.putText(frame, f"{confidence:.2f}", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 1.0, GREEN, 2)
 
-    info = f"frame {frame_idx} | label: {len(players)} | pred: {len(result.boxes)}"
-    cv2.putText(frame, info, (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), 4)
-    cv2.imshow("test_detector", cv2.resize(frame, None, fx=CHECK_SCALE, fy=CHECK_SCALE))
+    info = f"frame {frame_idx} | label: {len(players)} | pred: {len(boxes)}"
+    cv2.putText(frame, info, (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.6, WHITE, 4)
+    small_frame = cv2.resize(frame, None, fx=CHECK_SCALE, fy=CHECK_SCALE)
+    cv2.imshow("test_detector", small_frame)
 
-    key = cv2.waitKey(0)         # q = quit, any other key = next frame
+    key = cv2.waitKey(0)     # q = quit, any other key = next frame
     if key == ord("q"):
         break
-    frame_idx += 1
 
-cap.release()
 cv2.destroyAllWindows()

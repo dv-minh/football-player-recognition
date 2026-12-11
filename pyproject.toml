@@ -1,7 +1,7 @@
 [project]
 name = "football-player-recognition"
 version = "0.1.0"
-description = "Add your description here"
+description = "Detect football players (YOLO11) and recognise their team and jersey number (ResNet18)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
