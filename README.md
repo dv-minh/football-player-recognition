@@ -87,7 +87,7 @@ Any other way fails on `from src...`.
 │   ├── 05b_test_detector.py    # (window) label vs predicted boxes
 │   ├── 06_run_video.py
 │   └── check_coverage.py       # visible crops per jersey number
-├── docs/                       # architecture.md + images for this README
+├── docs/                       # index.md, architecture.md, images for this README
 └── data/ models/ runs/ outputs/   # gitignored
 ```
 
