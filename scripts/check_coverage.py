@@ -1,19 +1,35 @@
+"""Visible crops per jersey number in every split, and numbers missing from train or from NUMBERS."""
 import csv
-from src.constants import CROPS_DIR, NUMBERS
+from collections import Counter
 
-def get_visible_numbers(split):
+from src.constants import CROPS_DIR, NUMBERS, SPLITS
+
+# split -> {jersey number: number of crops where it is visible}
+visible_counts = {}
+for split in SPLITS:
+    counter = Counter()
     with open(CROPS_DIR / split / "labels.csv", encoding="utf-8") as f:
-        return [r["number"] for r in csv.DictReader(f) if r["number_visible"] == "visible"]
+        for row in csv.DictReader(f):
+            if row["number_visible"] == "visible":
+                counter[row["number"]] += 1
+    visible_counts[split] = counter
 
-train_nums = set(get_visible_numbers("train"))
-val_list = get_visible_numbers("val")
-covered = sum(1 for n in val_list if n in train_nums)
-print(f"Train has {len(train_nums)} unique numbers | Val: {covered}/{len(val_list)} ({covered/len(val_list):.1%}) images have a number seen in train")
+all_numbers = set()
+for counter in visible_counts.values():
+    all_numbers.update(counter.keys())
+all_numbers = sorted(all_numbers, key=int)
 
-all_nums = train_nums | set(val_list)
-sorted_nums = sorted(all_nums, key=lambda x: (not x.isdigit(), int(x) if x.isdigit() else x))
-missing_in_constants = [n for n in sorted_nums if n not in NUMBERS]
+header = "number "
+for split in SPLITS:
+    header += f"{split:>8}"
+print(header)
+for number in all_numbers:
+    line = f"#{number:<6}"
+    for split in SPLITS:
+        line += f"{visible_counts[split][number]:>8}"
+    print(line)
 
-print(f"All unique jersey numbers ({len(sorted_nums)}): {sorted_nums}")
-print(f"Min -> Max: {sorted_nums[0]} -> {sorted_nums[-1]}")
-print(f"Numbers in the data but NOT in NUMBERS: {missing_in_constants}")
+missing_in_train = [number for number in all_numbers if visible_counts["train"][number] == 0]
+missing_in_numbers = [number for number in all_numbers if number not in NUMBERS]
+print("Not in train (model cannot learn them):", missing_in_train)
+print("Not in NUMBERS (PlayerDataset raises ValueError):", missing_in_numbers)

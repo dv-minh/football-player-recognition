@@ -1,38 +1,36 @@
 import cv2
 
-from src.constants import CAT_PLAYER, SPLITS, YOLO_DIR, YOLO_FRAME_STEP
-from src.data_utils import clip_files, list_clips, load_labels
+from src.constants import SPLITS, YOLO_DIR, YOLO_FRAME_STEP
+from src.data_utils import clip_files, list_clips, load_player_labels, read_frames
 
 for split in SPLITS:
-    (YOLO_DIR / "images" / split).mkdir(parents=True, exist_ok=True)
-    (YOLO_DIR / "labels" / split).mkdir(parents=True, exist_ok=True)
+    images_dir = YOLO_DIR / "images" / split
+    labels_dir = YOLO_DIR / "labels" / split
+    images_dir.mkdir(parents=True, exist_ok=True)
+    labels_dir.mkdir(parents=True, exist_ok=True)
 
     for clip_dir in list_clips(split):
         video_path, json_path = clip_files(clip_dir)
-        labels = load_labels(json_path)
-        cap = cv2.VideoCapture(str(video_path))
-        frame_idx = 0
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            if frame_idx % YOLO_FRAME_STEP == 0:
-                frame_h, frame_w = frame.shape[:2]
-                lines = []
-                for ann in labels.get(frame_idx, []):
-                    if ann["category_id"] != CAT_PLAYER:
-                        continue
-                    x, y, w, h = ann["bbox"]
-                    # YOLO: class  x_center  y_center  width  height  (divided by image size -> 0..1). Class 0 = player
-                    lines.append(f"0 {(x + w / 2) / frame_w:.6f} {(y + h / 2) / frame_h:.6f} "
-                                 f"{w / frame_w:.6f} {h / frame_h:.6f}")
+        players_by_frame = load_player_labels(json_path)
 
-                name = f"{video_path.stem}_f{frame_idx}"
-                cv2.imwrite(str(YOLO_DIR / "images" / split / f"{name}.jpg"), frame)
-                (YOLO_DIR / "labels" / split / f"{name}.txt").write_text("\n".join(lines))
-            frame_idx += 1
-        cap.release()
-        print(split, video_path.stem, "done")
+        for frame_idx, frame in read_frames(video_path):
+            if frame_idx % YOLO_FRAME_STEP != 0:
+                continue
+            frame_height, frame_width = frame.shape[:2]
+            label_lines = []
+            for player in players_by_frame.get(frame_idx, []):
+                x, y, w, h = player["bbox"]
+                # YOLO line: class x_center y_center width height, divided by the frame size (0..1). Class 0 = player
+                x_center = (x + w / 2) / frame_width
+                y_center = (y + h / 2) / frame_height
+                relative_width = w / frame_width
+                relative_height = h / frame_height
+                label_lines.append(f"0 {x_center:.6f} {y_center:.6f} {relative_width:.6f} {relative_height:.6f}")
+
+            name = f"{clip_dir.name}_f{frame_idx}"
+            cv2.imwrite(str(images_dir / f"{name}.jpg"), frame)
+            (labels_dir / f"{name}.txt").write_text("\n".join(label_lines))
+        print(split, clip_dir.name, "done")
 
 (YOLO_DIR / "data.yaml").write_text(
     f"path: {YOLO_DIR.resolve().as_posix()}\n"

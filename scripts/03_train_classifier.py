@@ -16,7 +16,7 @@ loss_fn = nn.CrossEntropyLoss()
 optimizer = torch.optim.AdamW(model.parameters(), lr=CLS_LR)
 MODELS_DIR.mkdir(exist_ok=True)
 
-# ----- resume: reload model, optimizer, epoch and best score from the previous run -----
+# ----- Resume: reload model, optimizer, epoch and best score from the previous run -----
 start_epoch = 1
 best_number_acc = 0
 if CLS_RESUME and CLASSIFIER_LAST_PATH.exists():
@@ -30,49 +30,63 @@ else:
     print("Training from scratch")
 
 for epoch in range(start_epoch, start_epoch + CLS_EPOCHS):
-    # ----- train -----
+    # ----- Train -----
     model.train()
     total_loss = 0
     for images, teams, numbers in train_loader:
-        images, teams, numbers = images.to(device), teams.to(device), numbers.to(device)
-        team_out, number_out = model(images)
+        images = images.to(device)
+        teams = teams.to(device)
+        numbers = numbers.to(device)
+        team_logits, number_logits = model(images)
 
-        loss = loss_fn(team_out, teams)                 # team: learned on EVERY image
-        has_number = numbers != NO_NUMBER
-        if has_number.any():                            # number: learned only on images where it is VISIBLE
-            loss = loss + loss_fn(number_out[has_number], numbers[has_number])
+        # Team is learned on EVERY image. Number only on images where it is visible
+        loss = loss_fn(team_logits, teams)
+        has_visible_number = numbers != NO_NUMBER
+        if has_visible_number.any():
+            number_loss = loss_fn(number_logits[has_visible_number], numbers[has_visible_number])
+            loss = loss + number_loss
 
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
 
-    # ----- evaluate on val -----
+    # ----- Evaluate on val -----
     model.eval()
-    team_correct = number_correct = number_total = 0
+    team_correct = 0
+    number_correct = 0
+    visible_number_count = 0
     with torch.no_grad():
         for images, teams, numbers in val_loader:
-            images, teams, numbers = images.to(device), teams.to(device), numbers.to(device)
-            team_out, number_out = model(images)
-            team_correct += (team_out.argmax(1) == teams).sum().item()
-            has_number = numbers != NO_NUMBER
-            number_correct += (number_out.argmax(1)[has_number] == numbers[has_number]).sum().item()
-            number_total += has_number.sum().item()
+            images = images.to(device)
+            teams = teams.to(device)
+            numbers = numbers.to(device)
+            team_logits, number_logits = model(images)
+
+            team_is_correct = team_logits.argmax(1) == teams
+            team_correct += team_is_correct.sum().item()
+
+            number_is_correct = number_logits.argmax(1) == numbers
+            has_visible_number = numbers != NO_NUMBER
+            number_correct += number_is_correct[has_visible_number].sum().item()
+            visible_number_count += has_visible_number.sum().item()
 
     team_acc = team_correct / len(val_loader.dataset)
-    number_acc = number_correct / number_total
-    print(f"epoch {epoch}: loss {total_loss / len(train_loader):.3f} | "
-          f"val team_acc {team_acc:.3f} | val number_acc {number_acc:.3f} ({number_total} images)")
+    number_acc = number_correct / visible_number_count
+    average_loss = total_loss / len(train_loader)
+    print(f"epoch {epoch}: loss {average_loss:.3f} | "
+          f"val team_acc {team_acc:.3f} | val number_acc {number_acc:.3f} ({visible_number_count} images)")
 
-    # ----- save -----
-    if number_acc > best_number_acc:                    # best model -> used when running on video
+    # ----- Save -----
+    if number_acc > best_number_acc:                    # best model: used by 03b and 06
         best_number_acc = number_acc
         torch.save(model.state_dict(), CLASSIFIER_PATH)
         print("  -> new best model, saved", CLASSIFIER_PATH)
 
-    torch.save({                                        # latest checkpoint -> to resume next time
+    checkpoint = {                                      # latest state: to resume next time
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "epoch": epoch,
         "best_number_acc": best_number_acc,
-    }, CLASSIFIER_LAST_PATH)
+    }
+    torch.save(checkpoint, CLASSIFIER_LAST_PATH)

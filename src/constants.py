@@ -8,16 +8,17 @@ CROPS_DIR = DATA_DIR / "crops"                     # player crops + labels.csv p
 YOLO_DIR = DATA_DIR / "yolo"                       # YOLO images, labels and data.yaml (created by 04)
 MODELS_DIR = ROOT / "models"                       # trained weights
 RUNS_DIR = ROOT / "runs"                           # YOLO training logs and plots
+DETECTOR_RUN_DIR = RUNS_DIR / "detector"           # logs, plots and weights of the current detector run
+DETECTOR_RUN_LAST_PATH = DETECTOR_RUN_DIR / "weights" / "last.pt"   # YOLO checkpoint used to resume an unfinished run
 OUTPUTS_DIR = ROOT / "outputs"                     # result video + CSV (created by 06)
 CLASSIFIER_PATH = MODELS_DIR / "classifier.pt"     # best classifier weights (used by 06)
 CLASSIFIER_LAST_PATH = MODELS_DIR / "classifier_last.pt"   # last checkpoint to resume training
-DETECTOR_PATH = MODELS_DIR / "detector.pt"         # player detector
-DETECTOR_LAST_PATH = MODELS_DIR / "detector_last.pt" # copy of YOLO last.pt (not read by any script)
+DETECTOR_PATH = MODELS_DIR / "detector.pt"         # best player detector (copied from runs/detector after every epoch)
 
 SPLITS = ["train", "val", "test"]
 
 # ======================= Annotation file =======================
-CAT_PLAYER = 4                                     # category_id of "player" in the json (ball = 3, cones = 1: ignored)
+PLAYER_CATEGORY_ID = 4                             # category_id of "player" in the json; other objects are ignored
 
 # ======================= 01_check_bbox =======================
 CHECK_CLIP_DIR = DATA_DIR / "train" / "Match_1863_1_0_subclip"   # clip folder to view
@@ -25,7 +26,7 @@ CHECK_START_FRAME = 0                              # first frame to show
 CHECK_SCALE = 0.45                                 # display only: 3840px * 0.45 = 1728px fits a Full HD screen
 
 # ======================= 02_extract_crops =======================
-CROP_FRAME_STEP = 5                                # keep 1 frame out of 5 (numbers are visible only ~0.4s at a time)
+CROP_FRAME_STEP = 5                                # keep 1 frame out of 5 (a number is readable for only ~0.4 s)
 
 # ======================= Classifier input (dataset.py, 02b, 06) =======================
 TEAMS = ["white", "black"]                         # classes of the team head
@@ -38,7 +39,7 @@ IMAGENET_STD = [0.229, 0.224, 0.225]
 
 # ======================= 02b_check_crops =======================
 CHECK_CROPS_SPLIT = "train"                        # which split to look at
-CHECK_CROPS_N = 8                                  # number of samples shown per window
+CHECK_CROPS_SAMPLES = 8                            # number of samples shown per window
 CHECK_CROPS_TRAIN_MODE = True                      # True: with augmentation (as in training) | False: as in eval/video
 
 # ======================= 03_train_classifier =======================
@@ -49,10 +50,8 @@ CLS_RESUME = True                                  # True: continue from CLASSIF
 
 # ======================= 03b_test_classifier =======================
 TEST_CLS_SPLIT = "val"                             # split to test the classifier on
-TEST_CLS_N = 8                                     # number of crops shown per window
+TEST_CLS_SAMPLES = 8                               # number of crops shown per window
 TEST_CLS_ONLY_WRONG = False                        # True: only show crops the model got wrong
-
-
 
 # ======================= 04_make_yolo_dataset =======================
 YOLO_FRAME_STEP = 5                                # keep 1 frame out of 5 for the detector dataset
@@ -61,8 +60,9 @@ YOLO_FRAME_STEP = 5                                # keep 1 frame out of 5 for t
 DET_MODEL = "yolo11s.pt"                           # COCO-pretrained YOLO to fine-tune (downloaded on first use)
 DET_IMGSZ = 1920                                   # YOLO input size: 3840px frame -> 1920px (players ~24x51px)
 DET_EPOCHS = 10
-DET_BATCH = 4                                      # RTX 3060 12GB at 1920px; lower to 2 on "CUDA out of memory"
-DET_RESUME = True                                  # True: new training run starting from DETECTOR_PATH if it exists | False: start from DET_MODEL
+DET_BATCH = 4                                      # lower it on "CUDA out of memory"
+DET_RESUME = True                                  # True: continue the unfinished run, else a new run from DETECTOR_PATH
+                                                   # False: new run from DET_MODEL
 
 # ======================= 05b_test_detector =======================
 TEST_DET_CLIP_DIR = DATA_DIR / "test" / "Match_1864_1_0_subclip"   # clip folder to test the detector on
