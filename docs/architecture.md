@@ -29,7 +29,7 @@ Short technical reference, checked against the code. Reasons and results are in 
 | `04_make_yolo_dataset` | all splits, 1 frame in `YOLO_FRAME_STEP` | `data/yolo/images/<split>/*.jpg`, `labels/<split>/*.txt` (`0 xc yc w h`, 0..1), `data.yaml` (train + val) |
 | `05_train_detector` | `data/yolo/data.yaml` | `models/detector.pt`, logs in `runs/detector` |
 | `05b_test_detector` | `detector.pt`, `TEST_DET_CLIP_DIR` | Window: label boxes (white) vs predictions (green + conf) |
-| `06_run_video` | both models, `RUN_VIDEO_PATH` | `outputs/result.mp4`, `outputs/result.csv` (`frame,x1,y1,x2,y2,team,number`) |
+| `06_run_video` | both models, `RUN_VIDEO_PATH` | `outputs/result.mp4`, `outputs/result.csv` (`frame,track_id,x1,y1,x2,y2,team,number`) |
 | `check_coverage` | crops `labels.csv` | Visible crops per number per split; numbers missing from train or `NUMBERS` |
 
 - Windows (01, 02b, 03b, 05b): any key = next, `q` = quit. 01 and 05b scale the display by `CHECK_SCALE`.
@@ -65,10 +65,9 @@ Short technical reference, checked against the code. Reasons and results are in 
 
 ## Inference (`06_run_video`)
 
-Per frame:
-1. YOLO predict (`DET_IMGSZ`, `DET_CONF`).
-2. Crop all boxes, classify them in one batch with `test_transform`.
-3. Number shown as `?` if its softmax confidence < `NUMBER_MIN_CONF`. Box colour = team.
-4. Write the frame and the CSV rows.
+Two passes over `RUN_VIDEO_PATH`:
+1. Pass 1, per frame: `detector.track(imgsz=DET_IMGSZ, persist=True, tracker=TRACKER)` (ByteTrack; tracker thresholds, not `DET_CONF`). Needs the `lap` package. Crop all boxes, classify them in one batch with `test_transform`. Team = argmax per frame. If the top number softmax ≥ `NUMBER_MIN_CONF`, add the number probabilities to `number_scores[(track_id, team)]`. Boxes are kept in memory per frame.
+2. Number of each `(track_id, team)` = argmax of its sum, `?` if it got no votes.
+3. Pass 2: read the video again, `draw_player` on a copy of the frame (box, ellipse under the feet, number below it, `id<track_id>` above the head, colour = team), blend the copy in with `cv2.addWeighted` at `OVERLAY_ALPHA`, write the frame and CSV rows.
 
-Frames are predicted independently, so numbers flicker. Tracking + vote per ID is planned, not implemented.
+The vote key includes team because ByteTrack can swap IDs of crossing players; a swap between teams then does not mix their votes.
