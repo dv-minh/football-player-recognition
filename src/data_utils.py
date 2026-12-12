@@ -1,10 +1,16 @@
+import csv
 import json
 import re
 from pathlib import Path
 
 import cv2
 
-from src.constants import DATA_DIR, PLAYER_CATEGORY_ID
+from src.constants import DATA_DIR, OUTPUTS_DIR, PLAYER_CATEGORY_ID
+
+RESULT_COLUMNS = ["frame", "track_id", "x1", "y1", "x2", "y2", "det_conf", "team", "team_conf",
+                  "frame_number", "frame_number_conf", "number"]
+INT_COLUMNS = ["frame", "track_id", "x1", "y1", "x2", "y2"]
+FLOAT_COLUMNS = ["det_conf", "team_conf", "frame_number_conf"]
 
 
 def list_clips(split):
@@ -22,6 +28,27 @@ def clip_files(clip_dir):
     video_path = clip_dir / f"{clip_dir.name}.mp4"
     json_path = clip_dir / f"{clip_dir.name}.json"
     return video_path, json_path
+
+
+def result_files(clip_dir):
+    """Clip folder -> (result video, result csv) written by 06: outputs/<clip>.mp4 / .csv"""
+    clip_name = Path(clip_dir).name
+    return OUTPUTS_DIR / f"{clip_name}.mp4", OUTPUTS_DIR / f"{clip_name}.csv"
+
+
+def load_results(csv_path):
+    """Read a result csv of 06, return the rows grouped by frame: {frame_idx: [row dict, ...]}"""
+    rows_by_frame = {}
+    with open(csv_path, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            for column in INT_COLUMNS:
+                row[column] = int(row[column])
+            for column in FLOAT_COLUMNS:
+                row[column] = float(row[column])
+            if row["frame"] not in rows_by_frame:
+                rows_by_frame[row["frame"]] = []
+            rows_by_frame[row["frame"]].append(row)
+    return rows_by_frame
 
 
 def frame_number_from_file_name(file_name):

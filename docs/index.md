@@ -9,7 +9,7 @@
 ## Technical notes
 
 - Scripts run from the repo root as modules: `uv run python -m scripts.<name>`. Paths and parameters live in `src/constants.py`.
-- 01, 02b, 03b, 05b open OpenCV windows and wait for a key. They are manual checks.
+- 01, 02b, 03b, 05b, 06b open OpenCV windows and wait for a key. They are manual checks.
 - `CLS_RESUME` / `DET_RESUME` default to `True`. Set `CLS_RESUME = False` after changing `TEAMS`, `NUMBERS`, the model or preprocessing.
 - `test_transform` is used by evaluation and `06_run_video`. Keep it consistent with `train_transform`.
 - `04` never deletes old files in `data/yolo/`. Clear it before re-running with a new frame step or split. `data.yaml` holds an absolute path.

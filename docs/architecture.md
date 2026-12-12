@@ -16,6 +16,8 @@ Short technical reference, checked against the code. Reasons and results are in 
 - `src/data_utils.py`:
   - `load_player_labels()` returns **player annotations only** (`category_id == PLAYER_CATEGORY_ID`) as `{frame_idx: [annotation, ...]}`.
   - `read_frames(video_path, start_frame)` yields `(frame_idx, frame)` and releases the video when done or stopped.
+  - `result_files(clip_dir)` = `outputs/<clip>.mp4`, `.csv` (written by 06). `load_results(csv_path)` reads the csv as `{frame_idx: [row dict, ...]}` with numbers converted.
+- `src/matching.py`: `label_box` (`[x, y, w, h]` -> `[x1, y1, x2, y2]`), `iou`, `match_boxes(pred_boxes, label_boxes, min_iou)` = greedy one-to-one by highest IoU, `{pred_index: label_index}`. Used by 06b and 07.
 
 ## Pipeline
 
@@ -29,10 +31,12 @@ Short technical reference, checked against the code. Reasons and results are in 
 | `04_make_yolo_dataset` | all splits, 1 frame in `YOLO_FRAME_STEP` | `data/yolo/images/<split>/*.jpg`, `labels/<split>/*.txt` (`0 xc yc w h`, 0..1), `data.yaml` (train + val) |
 | `05_train_detector` | `data/yolo/data.yaml` | `models/detector.pt`, logs in `runs/detector` |
 | `05b_test_detector` | `detector.pt`, `TEST_DET_CLIP_DIR` | Window: label boxes (white) vs predictions (green + conf) |
-| `06_run_video` | both models, `RUN_VIDEO_PATH` | `outputs/result.mp4`, `outputs/result.csv` (`frame,track_id,x1,y1,x2,y2,team,number`) |
+| `06_run_video` | both models, every clip of `RUN_SPLIT` | `outputs/<clip>.mp4`, `outputs/<clip>.csv` (columns below) |
+| `06b_view_video` | `VIEW_CLIP_DIR`: video, its 06 csv, labels | Window: tracks, trails, per-frame vs voted number, labels, mistakes. No model |
+| `07_evaluate_video` | 06 csv + labels of every clip of `EVAL_SPLIT` | Prints detection recall/precision, team acc, number acc per frame and after vote, track purity, impure tracks |
 | `check_coverage` | crops `labels.csv` | Visible crops per number per split; numbers missing from train or `NUMBERS` |
 
-- Windows (01, 02b, 03b, 05b): any key = next, `q` = quit. 01 and 05b scale the display by `CHECK_SCALE`.
+- Windows (01, 02b, 03b, 05b, 06b): any key = next, `q` = quit. 06b also: `a` = previous, `p` = play/pause. 01 and 05b scale the display by `CHECK_SCALE`.
 - `02` rewrites `labels.csv`, so stale crops are ignored. `04` writes no index: YOLO uses every file under `data/yolo/images`.
 - `data.yaml` stores the absolute path of `data/yolo`.
 
@@ -65,9 +69,17 @@ Short technical reference, checked against the code. Reasons and results are in 
 
 ## Inference (`06_run_video`)
 
-Two passes over `RUN_VIDEO_PATH`:
-1. Pass 1, per frame: `detector.track(imgsz=DET_IMGSZ, persist=True, tracker=TRACKER)` (ByteTrack; tracker thresholds, not `DET_CONF`). Needs the `lap` package. Crop all boxes, classify them in one batch with `test_transform`. Team = argmax per frame. If the top number softmax ≥ `NUMBER_MIN_CONF`, add the number probabilities to `number_scores[(track_id, team)]`. Boxes are kept in memory per frame.
+For each clip of `RUN_SPLIT`, a new `YOLO(DETECTOR_PATH)` (so the tracker starts empty) and two passes:
+1. Pass 1, per frame: `detector.track(imgsz=DET_IMGSZ, persist=True, tracker=TRACKER)` (ByteTrack settings in `configs/football_bytetrack.yaml`, a copy of the ultralytics default; tracker thresholds, not `DET_CONF`). Needs the `lap` package. Crop all boxes, classify them in one batch with `test_transform`. Team = argmax per frame. If the top number softmax ≥ `NUMBER_MIN_CONF`, add the number probabilities to `number_scores[(track_id, team)]`. Each box is kept in memory as a csv row dict.
 2. Number of each `(track_id, team)` = argmax of its sum, `?` if it got no votes.
 3. Pass 2: read the video again, `draw_player` on a copy of the frame (box, ellipse under the feet, number below it, `id<track_id>` above the head, colour = team), blend the copy in with `cv2.addWeighted` at `OVERLAY_ALPHA`, write the frame and CSV rows.
 
+CSV columns: `frame, track_id, x1, y1, x2, y2` (full-frame pixels), `det_conf` (detector), `team`, `team_conf` (top team softmax), `frame_number`, `frame_number_conf` (this frame's own reading; it voted if conf ≥ `NUMBER_MIN_CONF`), `number` (voted, `?` = no vote).
+
 The vote key includes team because ByteTrack can swap IDs of crossing players; a swap between teams then does not mix their votes.
+
+## Evaluation (`07_evaluate_video`)
+
+- Per labelled frame, `match_boxes` at IoU ≥ `EVAL_MIN_IOU`. Unmatched label = missed, unmatched prediction = extra.
+- Team, `frame_number` and `number` are scored on matched boxes, against all labels (a voted number should be right even when the number is hidden).
+- Purity = share of matched boxes on the main labelled player (`object_ID`) of their track. Tracks below `PURE_TRACK` (0.9) are listed. Tracks per player = tracks whose main player it is.

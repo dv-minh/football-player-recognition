@@ -69,7 +69,16 @@ TEST_DET_CLIP_DIR = DATA_DIR / "test" / "Match_1864_1_0_subclip"   # clip folder
 TEST_DET_START_FRAME = 0                           # first frame to show
 
 # ======================= 06_run_video =======================
-RUN_VIDEO_PATH = DATA_DIR / "test" / "Match_1864_1_0_subclip" / "Match_1864_1_0_subclip.mp4"   # video to process
+RUN_SPLIT = "test"                                 # 06 runs on every clip of this split -> outputs/<clip>.mp4 + .csv
 DET_CONF = 0.25                                    # 05b: ignore detections with confidence < 0.25 (06 uses the tracker's own thresholds)
-TRACKER = "bytetrack.yaml"                         # ultralytics tracker config: links boxes of one player across frames
+TRACKER = ROOT / "configs" / "football_bytetrack.yaml"   # our ByteTrack settings: links boxes of one player across frames
 NUMBER_MIN_CONF = 0.6                              # only number predictions at or above this confidence vote
+
+# ======================= 06b_view_video =======================
+VIEW_CLIP_DIR = DATA_DIR / "test" / "Match_1864_1_0_subclip"   # clip to view (06 must have run on it)
+VIEW_START_FRAME = 0                               # first frame to show
+VIEW_TRAIL_LENGTH = 25                             # each track draws its path over the last 25 frames (1 s)
+
+# ======================= 07_evaluate_video =======================
+EVAL_SPLIT = "test"                                # evaluate every clip of this split that 06 has processed
+EVAL_MIN_IOU = 0.5                                 # a predicted box matches a label box at IoU >= 0.5 (also used by 06b)

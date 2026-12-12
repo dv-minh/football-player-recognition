@@ -25,9 +25,11 @@ This README is the guide: setup, each step and why it works this way, results. S
 12. [05 Train the detector](#12-05-train-the-detector)
 13. [05b Test the detector](#13-05b-test-the-detector)
 14. [06 Run on a video](#14-06-run-on-a-video)
-15. [Results history](#15-results-history)
-16. [Next steps](#16-next-steps)
-17. [Troubleshooting](#17-troubleshooting)
+15. [06b Debug a result video](#15-06b-debug-a-result-video)
+16. [07 Evaluate the video result](#16-07-evaluate-the-video-result)
+17. [Results history](#17-results-history)
+18. [Next steps](#18-next-steps)
+19. [Troubleshooting](#19-troubleshooting)
 
 ## 1. Status
 
@@ -35,8 +37,8 @@ This README is the guide: setup, each step and why it works this way, results. S
 |---|---|---|
 | Classifier | Trained, 63 epochs | team_acc 0.965, number_acc **0.803** |
 | Detector | Trained, last run stopped at epoch 4/10 | mAP50 **0.986**, mAP50-95 0.816 |
-| Video inference + tracking vote | Works (ByteTrack, vote per track and team) | test clip 1864: team **0.998**, number **0.799** per box |
-| Test split | Only clip 1864, through 06 | — |
+| Video inference + tracking vote | Works (ByteTrack, vote per track and team) | test split (07): team **0.997**, number **0.662** per box (1864: 0.799, 1953: 0.527) |
+| Test split | Both clips, evaluated with 07 | 1953: 2.8 tracks per player (tracker loses players), number per frame 0.298 |
 
 ## 2. Setup
 
@@ -65,6 +67,8 @@ Any other way fails on `from src...`.
 | `CROP_` | 02 | `DET_` | 05, 05b, 06 |
 | `CHECK_CROPS_` | 02b | `TEST_DET_` | 05b |
 | `CLS_` | 03 | `TEST_CLS_` | 03b |
+| `RUN_` | 06 | `VIEW_` | 06b |
+| `EVAL_` | 07 (and 06b) | | |
 
 ## 3. Project layout
 
@@ -72,8 +76,9 @@ Any other way fails on `from src...`.
 ├── main.py                     # version + CUDA check
 ├── src/                        # shared code
 │   ├── constants.py            # all paths and parameters
-│   ├── data_utils.py           # list_clips, clip_files, load_player_labels, read_frames
+│   ├── data_utils.py           # list_clips, clip_files, load_player_labels, read_frames, result_files, load_results
 │   ├── dataset.py              # PlayerDataset, crop_torso, train/test_transform
+│   ├── matching.py             # iou, match_boxes: prediction <-> label (06b, 07)
 │   └── model.py                # PlayerClassifier
 ├── scripts/                    # the steps, in order
 │   ├── 01_check_bbox.py        # (window) view label boxes
@@ -85,7 +90,10 @@ Any other way fails on `from src...`.
 │   ├── 05_train_detector.py
 │   ├── 05b_test_detector.py    # (window) label vs predicted boxes
 │   ├── 06_run_video.py
+│   ├── 06b_view_video.py       # (window) debug a result: tracks, votes, labels
+│   ├── 07_evaluate_video.py
 │   └── check_coverage.py       # visible crops per jersey number
+├── configs/                    # football_bytetrack.yaml: tracker settings used by 06
 ├── docs/                       # index.md, architecture.md, images for this README
 └── data/ models/ runs/ outputs/   # gitignored
 ```
@@ -118,6 +126,8 @@ Any other way fails on `from src...`.
 | `clip_files(clip_dir)` | `(<clip>.mp4, <clip>.json)` |
 | `load_player_labels(json_path)` | player annotations by frame: `{frame_idx: [annotation, ...]}` |
 | `read_frames(video_path, start_frame=0)` | `(frame_idx, frame)` for each frame |
+| `result_files(clip_dir)` | `(outputs/<clip>.mp4, outputs/<clip>.csv)` written by 06 |
+| `load_results(csv_path)` | 06 csv rows by frame: `{frame_idx: [row, ...]}` |
 
 ## 5. Pipeline
 
@@ -130,6 +140,8 @@ flowchart TB
   subgraph RUN["06 run video, per frame"]
     V[Frame] --> DET[Detector + ByteTrack] --> CROP[Crop each box] --> CLS[Classifier] --> VOTE[Vote number per track] --> OUT[Video + CSV]
   end
+  OUT --> VIEW[06b debug window]
+  OUT --> EVAL[07 metrics vs labels]
 ```
 
 | Step | Writes |
@@ -138,7 +150,8 @@ flowchart TB
 | 03 | `models/classifier.pt`, `models/classifier_last.pt` |
 | 04 | `data/yolo/images`, `labels`, `data.yaml` |
 | 05 | `models/detector.pt`, logs in `runs/detector/` |
-| 06 | `outputs/result.mp4`, `outputs/result.csv` |
+| 06 | `outputs/<clip>.mp4`, `outputs/<clip>.csv` per clip of `RUN_SPLIT` |
+| 07 | prints only |
 
 ### Commands, in order
 
@@ -155,10 +168,12 @@ uv run python -m scripts.03b_test_classifier       # (check) classifier metrics 
 uv run python -m scripts.04_make_yolo_dataset      # frames + YOLO labels
 uv run python -m scripts.05_train_detector         # train the detector
 uv run python -m scripts.05b_test_detector         # (check) label vs predicted boxes
-uv run python -m scripts.06_run_video              # result video + CSV
+uv run python -m scripts.06_run_video              # result video + CSV per test clip
+uv run python -m scripts.06b_view_video           # (check) step through a result: tracks, votes, labels
+uv run python -m scripts.07_evaluate_video        # scores of the result vs labels
 ```
 
-Classifier (02 → 03b) and detector (04 → 05b) are independent: either can be done first. 06 needs both models.
+Classifier (02 → 03b) and detector (04 → 05b) are independent: either can be done first. 06 needs both models. 06b and 07 need the csv of 06 and run no model.
 
 ## 6. 01 Check the labels
 
@@ -386,9 +401,9 @@ Label boxes in thick white, predictions in thin green with confidence, counts at
 uv run python -m scripts.06_run_video
 ```
 
-A number is readable only on a few frames, so each frame alone gives flickering, often wrong numbers. 06 reads the video twice:
+Runs on every clip of `RUN_SPLIT` (`test`). A number is readable only on a few frames, so each frame alone gives flickering, often wrong numbers. 06 reads each video twice:
 
-1. **Pass 1**, every frame: YOLO + ByteTrack (`TRACKER`) give boxes with a `track_id` that follows one player. All boxes are classified in one batch. Team is kept per frame. The number probabilities are added to the vote of `(track_id, team)`, only when the top probability is at least `NUMBER_MIN_CONF`.
+1. **Pass 1**, every frame: YOLO + ByteTrack (`TRACKER` = `configs/football_bytetrack.yaml`, same values as the ultralytics default; edit it there) give boxes with a `track_id` that follows one player. All boxes are classified in one batch. Team is kept per frame. The number probabilities are added to the vote of `(track_id, team)`, only when the top probability is at least `NUMBER_MIN_CONF`.
 2. Each `(track_id, team)` gets the number with the highest total, or `?` if it never had a confident reading.
 3. **Pass 2**: the video is read again and every box is drawn with that number, so a player also has it on frames where it is hidden.
 
@@ -402,14 +417,58 @@ A number is readable only on a few frames, so each frame alone gives flickering,
 
 Left: a swap between two players of the **same** team still gives one wrong number for both. Runtime about 1.5 min for 1500 frames.
 
-Output: `outputs/result.mp4` and `outputs/result.csv` (`frame,track_id,x1,y1,x2,y2,team,number`). In the video, each player has a box, an ellipse under the feet, the number below the ellipse and `id<track_id>` above the head, all in the team colour. The drawings are blended in at `OVERLAY_ALPHA` (top of 06), so the ball and goal stay visible under them.
+Output per clip: `outputs/<clip>.mp4` and `outputs/<clip>.csv`. The csv keeps every value of a box, for 06b and 07:
 
-## 15. Results history
+```text
+frame,track_id,x1,y1,x2,y2,det_conf,team,team_conf,frame_number,frame_number_conf,number
+                              detector  team + conf  this frame's number + conf   voted number
+```
+
+ In the video, each player has a box, an ellipse under the feet, the number below the ellipse and `id<track_id>` above the head, all in the team colour. The drawings are blended in at `OVERLAY_ALPHA` (top of 06), so the ball and goal stay visible under them.
+
+## 15. 06b Debug a result video
+
+```powershell
+uv run python -m scripts.06b_view_video
+```
+
+Steps through clip `VIEW_CLIP_DIR` with what 06 wrote in its csv, next to the labels. No model runs, so it opens fast and shows exactly what the result video used. Run 06 first.
+
+| On screen | Meaning |
+|---|---|
+| Box in a colour per track | Same colour = same `track_id`. A colour jumping to another player = ID swap |
+| Thin line behind a box | Path of the track over the last `VIEW_TRAIL_LENGTH` frames |
+| `id7 w#8 f:3 0.45*` | Track 7, team white, voted number 8; this frame alone read 3 with conf 0.45; `*` = this frame voted (conf ≥ `NUMBER_MIN_CONF`) |
+| Red text | Team or voted number differs from the matched label |
+| Thin white box `w#8` | Label. Red `MISSED` = no prediction matched it |
+| Header | Counts (pred, label, missed, extra), track IDs that start or end in this frame |
+
+Keys: any key = next, `a` = previous, `p` = play / pause, `q` = quit. Text is drawn after shrinking by `CHECK_SCALE`, so it stays readable.
+
+## 16. 07 Evaluate the video result
+
+```powershell
+uv run python -m scripts.07_evaluate_video
+```
+
+Compares the csv of 06 with the labels, for every clip of `EVAL_SPLIT` that 06 has processed, then for all of them. A prediction and a label match when IoU ≥ `EVAL_MIN_IOU` (0.5), one to one.
+
+| Line | Meaning |
+|---|---|
+| detection recall / precision | Share of labelled players found / share of boxes that are real players |
+| team acc | On matched boxes |
+| number acc per frame / after vote | `frame_number` vs `number`, on matched boxes, all labels (hidden numbers count). The gap is what the vote adds |
+| tracking purity | Share of a track's boxes on its main labelled player. 1.0 = no ID swap |
+| tracks per player | 1.0 = each player kept one ID. More = the tracker lost and restarted the player |
+| tracks with an ID swap | Each track below 90% purity and the labelled players it followed |
+
+## 17. Results history
 
 Newest first. Add a row after every training or evaluation.
 
 | Date | Change | Result (val) |
 |---|---|---|
+| 2026-12-12 | 07 on the whole test split (06 now runs per split) | detection R 0.990 / P 0.991, team 0.997, number per frame 0.391 → after vote 0.662, purity 0.904, 1.95 tracks per player. 1953 alone: number 0.527, 2.8 tracks per player |
 | 2026-12-11 | 06: ByteTrack + number vote per `(track_id, team)` | test clip 1864 per box: team 0.998, number 0.799 (per frame: 0.998 / 0.443) |
 | 2026-12-04 | Detector: new 10-epoch run from `detector.pt`, stopped at epoch 4 | P 0.973, R 0.968, mAP50 0.986, mAP50-95 0.816 |
 | 2026-12-04 | Classifier resumed up to epoch 63 | team_acc 0.965, number_acc 0.803 |
@@ -417,14 +476,14 @@ Newest first. Add a row after every training or evaluation.
 | earlier | Same, LR 3e-4, batch 128 | number_acc 0.651; team_acc swung 0.72–0.95 |
 | earlier | Full body, `visible` + `partially_visible` | number_acc ≈ 0.10 (memorised players) |
 
-## 16. Next steps
+## 18. Next steps
 
-1. Evaluate on the whole `test` split (clip 1953 not checked yet).
+1. Clip 1953: each player is split into ~3 tracks, so votes are spread thin and the number drops to 0.527. Look at it with 06b, then try `track_buffer` in `configs/football_bytetrack.yaml` and re-check with 07.
 2. If same-team ID swaps show up: BoT-SORT with ReID (appearance matching), no training needed.
 3. If needed: number confusion matrix, filter occluded crops, ignore people off the pitch.
 4. Ball detection: the ball is only a few pixels at `imgsz=1920`. Needs tiling (detecting on smaller pieces of the frame).
 
-## 17. Troubleshooting
+## 19. Troubleshooting
 
 | Problem | Fix |
 |---|---|
