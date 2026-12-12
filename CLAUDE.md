@@ -2,7 +2,7 @@
 
 Football video: YOLO11 finds players, a ResNet18 with two heads predicts team and jersey number.
 
-- Run scripts from the repo root: `uv run python -m scripts.<name>`. Do not run 01, 02b, 03b, 05b (they open windows).
+- Run scripts from the repo root: `uv run python -m scripts.<name>`. Do not run 01, 02b, 03b, 05b, 06b (they open windows).
 - Read `docs/index.md` before changing code. After a task, update docs as it says.
 
 ## How to work
